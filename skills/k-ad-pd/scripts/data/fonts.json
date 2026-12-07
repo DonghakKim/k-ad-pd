@@ -1,0 +1,142 @@
+{
+  "note": "모두 SIL Open Font License(OFL) 글꼴이라 상업 광고에 쓸 수 있어요. 저장소에는 넣지 않고 처음 실행할 때 내려받아요. family 는 CSS 의 font-family 이름이에요.",
+  "fonts": {
+    "pretendard": {
+      "family": "Pretendard", "weight": "100 900", "file": "PretendardVariable.woff2",
+      "url": "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/packages/pretendard/dist/web/variable/woff2/PretendardVariable.woff2",
+      "source": "https://github.com/orioncactus/pretendard",
+      "mood": "중립적이고 현대적인 고딕. 굵기를 100~900 사이 아무 값으로나 쓸 수 있다. 본문·자막·UI 어디에나."
+    },
+    "suit": {
+      "family": "SUIT", "weight": "100 900", "file": "SUIT-Variable.woff2",
+      "url": "https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.woff2",
+      "source": "https://github.com/sun-typeface/SUIT",
+      "mood": "Pretendard 보다 조금 더 기하학적이고 또렷한 고딕. 숫자가 깔끔하다."
+    },
+    "notoserifkr": {
+      "family": "Noto Serif KR", "weight": "200 900", "file": "NotoSerifKR-wght.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/NotoSerifKR%5Bwght%5D.ttf",
+      "source": "https://fonts.google.com/noto/specimen/Noto+Serif+KR",
+      "mood": "정갈한 명조. 신뢰·전통·에디토리얼. 굵기 조절 가능."
+    },
+    "hahmlet": {
+      "family": "Hahmlet", "weight": "100 900", "file": "Hahmlet-wght.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/hahmlet/Hahmlet%5Bwght%5D.ttf",
+      "source": "https://fonts.google.com/specimen/Hahmlet",
+      "mood": "개성 있는 현대 명조. 제목에 쓰면 잡지 같은 인상."
+    },
+    "gowunbatang": {
+      "family": "Gowun Batang", "weight": "400", "file": "GowunBatang-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/gowunbatang/GowunBatang-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Gowun+Batang",
+      "mood": "부드럽고 따뜻한 바탕체. 편지·일기·동네 가게."
+    },
+    "gowunbatang-bold": {
+      "family": "Gowun Batang", "weight": "700", "file": "GowunBatang-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/gowunbatang/GowunBatang-Bold.ttf",
+      "source": "https://fonts.google.com/specimen/Gowun+Batang",
+      "mood": "Gowun Batang 의 굵은 판."
+    },
+    "nanummyeongjo-extrabold": {
+      "family": "Nanum Myeongjo", "weight": "800", "file": "NanumMyeongjo-ExtraBold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanummyeongjo/NanumMyeongjo-ExtraBold.ttf",
+      "source": "https://fonts.google.com/specimen/Nanum+Myeongjo",
+      "mood": "굵은 명조 제목. 단정하고 무게감 있다."
+    },
+    "songmyung": {
+      "family": "Song Myung", "weight": "400", "file": "SongMyung-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/songmyung/SongMyung-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Song+Myung",
+      "mood": "신문 제목 같은 클래식 명조. 복고·격식."
+    },
+    "blackhansans": {
+      "family": "Black Han Sans", "weight": "400", "file": "BlackHanSans-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/blackhansans/BlackHanSans-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Black+Han+Sans",
+      "mood": "아주 굵고 좁은 고딕 제목. 세일·속보·임팩트."
+    },
+    "gasoekone": {
+      "family": "Gasoek One", "weight": "400", "file": "GasoekOne-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/gasoekone/GasoekOne-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Gasoek+One",
+      "mood": "묵직하고 넓은 디스플레이. 한두 단어를 크게."
+    },
+    "bagelfatone": {
+      "family": "Bagel Fat One", "weight": "400", "file": "BagelFatOne-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bagelfatone/BagelFatOne-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Bagel+Fat+One",
+      "mood": "둥글고 통통한 디스플레이. 친근·간식·키즈·키치."
+    },
+    "dohyeon": {
+      "family": "Do Hyeon", "weight": "400", "file": "DoHyeon-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dohyeon/DoHyeon-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Do+Hyeon",
+      "mood": "옛 간판 같은 고딕. 동네·시장·복고."
+    },
+    "jua": {
+      "family": "Jua", "weight": "400", "file": "Jua-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jua/Jua-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Jua",
+      "mood": "둥근 붓글씨풍 고딕. 귀엽고 친근하다."
+    },
+    "gaegu-bold": {
+      "family": "Gaegu", "weight": "700", "file": "Gaegu-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/gaegu/Gaegu-Bold.ttf",
+      "source": "https://fonts.google.com/specimen/Gaegu",
+      "mood": "아이 손글씨. 메모·낙서·덧붙이는 말."
+    },
+    "nanumpenscript": {
+      "family": "Nanum Pen Script", "weight": "400", "file": "NanumPenScript-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanumpenscript/NanumPenScript-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Nanum+Pen+Script",
+      "mood": "펜 손글씨. 형광펜 메모, 화살표 옆 한마디."
+    },
+    "orbit": {
+      "family": "Orbit", "weight": "400", "file": "Orbit-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/orbit/Orbit-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Orbit",
+      "mood": "기하학적이고 기계적인 고딕. 테크·미래."
+    },
+    "ibmplexsanskr-bold": {
+      "family": "IBM Plex Sans KR", "weight": "700", "file": "IBMPlexSansKR-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsanskr/IBMPlexSansKR-Bold.ttf",
+      "source": "https://fonts.google.com/specimen/IBM+Plex+Sans+KR",
+      "mood": "공학적이고 단단한 고딕. 개발 도구·데이터."
+    },
+    "ibmplexmono": {
+      "family": "IBM Plex Mono", "weight": "500", "file": "IBMPlexMono-Medium.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Medium.ttf",
+      "source": "https://fonts.google.com/specimen/IBM+Plex+Mono",
+      "mood": "고정폭(영문·숫자). 시각, 번호, 작은 라벨."
+    },
+    "spacegrotesk": {
+      "family": "Space Grotesk", "weight": "300 700", "file": "SpaceGrotesk-wght.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+      "source": "https://fonts.google.com/specimen/Space+Grotesk",
+      "mood": "영문·숫자 디스플레이. 큰 숫자, 가격, 번호."
+    },
+    "instrumentserif": {
+      "family": "Instrument Serif", "weight": "400", "file": "InstrumentSerif-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf",
+      "source": "https://fonts.google.com/specimen/Instrument+Serif",
+      "mood": "영문·숫자 에디토리얼 세리프. 큰 숫자를 우아하게."
+    },
+    "inter": {
+      "family": "Inter", "weight": "100 900", "file": "Inter-wght.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "source": "https://fonts.google.com/specimen/Inter",
+      "mood": "영문·숫자 UI 고딕."
+    },
+    "pretendard-bold": {
+      "family": "", "weight": "700", "file": "Pretendard-Bold.ttf",
+      "url": "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/packages/pretendard/dist/public/static/alternative/Pretendard-Bold.ttf",
+      "source": "https://github.com/orioncactus/pretendard",
+      "mood": "(프레임 모음 라벨용. 영상 디자인에는 pretendard 를 쓴다.)"
+    }
+  },
+  "system_fallback": {
+    "Darwin": ["/System/Library/Fonts/AppleSDGothicNeo.ttc", "/System/Library/Fonts/Supplemental/AppleGothic.ttf"],
+    "Windows": ["C:/Windows/Fonts/malgunbd.ttf", "C:/Windows/Fonts/malgun.ttf"],
+    "Linux": ["/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"]
+  }
+}

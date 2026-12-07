@@ -1,0 +1,14 @@
+{
+  "name": "koreavendordata",
+  "description": "한국벤더데이터(견적나라)가 만든 Claude Code 스킬 모음. 한국 사업자의 광고·홍보 작업을 돕는다.",
+  "owner": {
+    "name": "한국벤더데이터 (견적나라)"
+  },
+  "plugins": [
+    {
+      "name": "k-ad-pd",
+      "source": "./",
+      "description": "한국 사업자를 위한 광고 영상 PD. 실제 화면 녹화 + 브랜드 맞춤 디자인 + 음악까지, 가로·세로 광고 영상을 만든다."
+    }
+  ]
+}

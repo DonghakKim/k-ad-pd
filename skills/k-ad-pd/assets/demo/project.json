@@ -1,0 +1,9 @@
+{
+  "title": "데모견적 광고",
+  "subject": "app",
+  "goal": "가입 전환",
+  "tone": "해요체",
+  "length": 20,
+  "formats": ["16:9", "9:16"],
+  "demo_data": true
+}

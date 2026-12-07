@@ -1,0 +1,24 @@
+{
+  "id": "s1-mobile",
+  "url": "../../demo-site/index.html",
+  "device": "mobile",
+  "mode": "test",
+  "steps": [
+    {"do": "hold", "ms": 500},
+    {"do": "type", "target": "#q", "text": "사무실 복합기 3대 렌탈"},
+    {"do": "mark", "name": "typed"},
+    {"do": "click", "target": "#send"},
+    {"do": "wait", "selector": ".card.on >> nth=2"},
+    {"do": "mark", "name": "arrived", "target": "#cards"},
+    {"do": "hold", "ms": 900},
+    {"do": "click", "target": "#compare"},
+    {"do": "wait", "selector": ".modal.on"},
+    {"do": "mark", "name": "table", "target": ".sheet"},
+    {"do": "move", "to": "tr.best"},
+    {"do": "hold", "ms": 900},
+    {"do": "click", "target": "#pick"},
+    {"do": "wait", "selector": "#done.on"},
+    {"do": "mark", "name": "done", "target": "#done"},
+    {"do": "hold", "ms": 900}
+  ]
+}

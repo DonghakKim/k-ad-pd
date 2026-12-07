@@ -1,0 +1,61 @@
+/* K-AD PD 스테이지 기본값. 디자인은 여기 없다. 틀이 동작하는 데 필요한 최소한만 둔다. */
+@import url("/_kad/fonts.css");
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0e0f12; overflow: hidden; }
+html[data-render="1"], html[data-render="1"] body { background: #000; }
+
+/* 무대: 영상 한 프레임의 크기. 안에서는 cqw·cqh·cqmin 단위로 크기를 잡는다(1cqw = 무대 너비의 1%). */
+.kad-stage {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0;
+  overflow: hidden; container-type: size; background: #fff;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  word-break: keep-all;          /* 한국어: 어절 중간에서 줄이 끊기지 않게 */
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision;
+}
+.kad-stage > .scene { position: absolute; inset: 0; overflow: hidden; }
+.kad-off { display: none !important; }
+
+/* 녹화 화면 */
+kad-screen { display: block; position: relative; }
+.kad-view { position: relative; width: 100%; overflow: hidden; container-type: inline-size; border-radius: inherit; }
+.kad-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }  /* will-change 를 쓰면 확대할 때 흐려진다 */
+.kad-frame { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.kad-ripples { position: absolute; inset: 0; pointer-events: none; }
+.kad-cursor {
+  position: absolute; width: calc(var(--kad-cursor-size, 2.1) * 1cqw); transform-origin: 0 0;
+  transform: scale(var(--inv, 1)) translate(-11%, -7%); pointer-events: none;
+  filter: drop-shadow(0 .25cqw .35cqw rgba(0,0,0,.28));
+}
+.kad-cursor svg { display: block; width: 100%; height: auto; }
+.kad-cursor.touch {
+  width: calc(var(--kad-cursor-size, 9) * 1cqw); aspect-ratio: 1; border-radius: 50%;
+  transform: scale(var(--inv, 1)) translate(-50%, -50%);
+  background: rgba(255,255,255,.55); border: .5cqw solid rgba(17,19,24,.38); filter: none;
+}
+.kad-ripple {
+  position: absolute; width: calc(var(--kad-ripple-size, 7) * 1cqw); aspect-ratio: 1; border-radius: 50%;
+  transform: translate(-50%, -50%) scale(calc(var(--inv, 1) * (.25 + .75 * (1 - (1 - var(--p)) * (1 - var(--p))))));
+  border: .32cqw solid var(--kad-ripple, #1f5eff); background: color-mix(in srgb, var(--kad-ripple, #1f5eff) 16%, transparent);
+  opacity: calc(1 - var(--p)); pointer-events: none;
+}
+
+/* 타자 효과 */
+.kad-caret { display: inline-block; width: .06em; height: 1em; margin-left: .04em; vertical-align: -.12em; background: currentColor; }
+[data-typing="wait"] .kad-caret, [data-typing="done"] .kad-caret { opacity: 0; }
+
+/* 어절 쪼개기: 바깥 span 이 가림막, 안쪽 span 을 움직인다 */
+.kad-w { display: inline-block; }
+.kad-w > span { display: inline-block; }
+
+/* 미리보기 조작 막대 */
+.kad-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px;
+  padding: 0 18px; background: #16181d; color: #d8dbe3; font: 500 14px/1 "Pretendard", sans-serif; z-index: 99999;
+}
+.kad-bar button { width: 40px; height: 40px; border: 0; border-radius: 8px; background: #2a2d36; color: #fff; font-size: 15px; cursor: pointer; }
+.kad-bar input { flex: 1; accent-color: #fff; }
+.kad-bar .kad-time { min-width: 210px; font-variant-numeric: tabular-nums; }
+.kad-bar a { color: #8c92a3; text-decoration: none; padding: 8px 10px; border-radius: 6px; }
+.kad-bar a.on { background: #2a2d36; color: #fff; }

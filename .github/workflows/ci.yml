@@ -1,0 +1,39 @@
+name: 맥·윈도우 자동 시험
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  demo:
+    name: 예제 영상 만들기 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 사전 점검과 설치
+        run: python skills/k-ad-pd/scripts/kad.py doctor --fix
+      - name: 예제를 처음부터 끝까지 (녹화 → 문구 검사 → 합성 → 소리)
+        run: python skills/k-ad-pd/scripts/kad.py demo --out kad-demo --format 16:9
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-${{ matrix.os }}
+          path: |
+            kad-demo/out/final_16x9.mp4
+            kad-demo/out/final_16x9.sheet.jpg
+            kad-demo/stills/
+          if-no-files-found: warn

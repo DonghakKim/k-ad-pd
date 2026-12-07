@@ -1,0 +1,283 @@
+// 장면 하나를 녹화한다: 화면을 연속 캡처하면서 커서를 부드럽게 움직이고, 클릭·입력·스크롤한다.
+// 결과: <out>/frames/000001.jpg … 와 <out>/rec.json (프레임 시각, 커서 궤적, 클릭, 표시 지점)
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { chromium } = require('playwright');
+
+const DEVICES = {
+  desktop: { width: 1280, height: 800, dpr: 2, mobile: false },
+  mobile: {
+    width: 390, height: 844, dpr: 3, mobile: true,
+    ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  },
+};
+
+// 읽기 전용 장면에서 실수로 누르면 안 되는 버튼(결제·삭제·좋아요 등)
+const RISKY = /결제|주문하기|구매하기|바로 ?구매|구매 ?확정|송금|이체|삭제|탈퇴|해지|좋아요|팔로우|팔로잉|댓글 ?(달기|등록)|게시|공유하기|보내기|전송|등록하기|^like$|follow|delete|remove|^pay|buy now|checkout|^send$|^post$|submit/i;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+
+function parseArgs() {
+  const a = process.argv.slice(2);
+  const o = { scene: null, out: null, headed: false };
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--out') o.out = a[++i];
+    else if (a[i] === '--headed') o.headed = true;
+    else if (!o.scene) o.scene = a[i];
+  }
+  if (!o.scene) { console.error('사용법: record_scene.cjs <scene.json> [--out 폴더] [--headed]'); process.exit(2); }
+  return o;
+}
+
+function resolveUrl(u, baseDir) {
+  if (/^(https?|file|about|data):/i.test(u)) return u;
+  return pathToFileURL(path.resolve(baseDir, u)).href;
+}
+
+(async () => {
+  const opt = parseArgs();
+  const sceneFile = path.resolve(opt.scene);
+  const baseDir = path.dirname(sceneFile);
+  const scene = JSON.parse(fs.readFileSync(sceneFile, 'utf8'));
+  const id = scene.id || path.basename(sceneFile, '.json');
+  const out = opt.out || path.join(baseDir, '..', 'rec', id);
+  const framesDir = path.join(out, 'frames');
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(framesDir, { recursive: true });
+
+  const dev = Object.assign({}, DEVICES[scene.device || 'desktop'] || DEVICES.desktop, scene.viewport || {});
+  const readonly = (scene.mode || 'readonly') !== 'test';
+
+  const browser = await chromium.launch({ headless: !opt.headed });
+  const ctxOpt = {
+    viewport: { width: dev.width, height: dev.height },
+    deviceScaleFactor: dev.dpr,
+    isMobile: !!dev.mobile,
+    hasTouch: !!dev.mobile,
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+  };
+  if (dev.ua) ctxOpt.userAgent = dev.ua;
+  if (scene.auth) {
+    const authFile = path.resolve(baseDir, scene.auth);
+    if (!fs.existsSync(authFile)) { console.error('✗ 로그인 세션 파일이 없어요: ' + authFile + '\n  먼저 `kad.py login <주소> --auth ' + scene.auth + '` 로 직접 로그인해 주세요.'); process.exit(1); }
+    ctxOpt.storageState = authFile;
+  }
+  const context = await browser.newContext(ctxOpt);
+
+  // 가릴 것·흐리게 할 것·스크롤 막대 숨김은 페이지가 바뀌어도 계속 적용한다.
+  const css = []
+    .concat(scene.scrollbar ? [] : ['::-webkit-scrollbar{display:none!important}'])
+    .concat((scene.hide || []).map((s) => `${s}{visibility:hidden!important}`))
+    .concat((scene.remove || []).map((s) => `${s}{display:none!important}`))
+    .concat((scene.blur || []).map((s) => `${s}{filter:blur(9px)!important}`))
+    .join('\n');
+  if (css) {
+    await context.addInitScript((cssText) => {
+      const add = () => {
+        if (document.getElementById('__kad_css')) return;
+        const st = document.createElement('style');
+        st.id = '__kad_css'; st.textContent = cssText;
+        (document.head || document.documentElement).appendChild(st);
+      };
+      add();
+      document.addEventListener('DOMContentLoaded', add);
+    }, css);
+  }
+
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+
+  const rec = {
+    id, url: scene.url || null, device: scene.device || 'desktop',
+    viewport: { width: dev.width, height: dev.height, dpr: dev.dpr, mobile: !!dev.mobile },
+    frames: [], cursor: [], clicks: [], ranges: [], marks: [], engine: 1,
+  };
+
+  let t0 = 0;
+  let recording = false;
+  let stopCapture = false;
+  const now = () => (recording ? Math.round(performance.now() - t0) : 0);
+  const cur = { x: Math.round(dev.width * 0.62), y: Math.round(dev.height * 0.72) };
+
+  async function captureLoop() {
+    let n = 0;
+    while (!stopCapture) {
+      const a = performance.now();
+      let shot;
+      try {
+        // clip.scale 을 줘야 배율(dpr)만큼 선명한 화면이 나온다. 없으면 1배로 찍힌다.
+        shot = await cdp.send('Page.captureScreenshot', {
+          format: 'jpeg', quality: 90, optimizeForSpeed: true,
+          clip: { x: 0, y: 0, width: dev.width, height: dev.height, scale: dev.dpr },
+        });
+      } catch (e) { if (stopCapture) break; await sleep(30); continue; }
+      const b = performance.now();
+      n += 1;
+      const f = String(n).padStart(6, '0') + '.jpg';
+      fs.writeFileSync(path.join(framesDir, f), Buffer.from(shot.data, 'base64'));
+      rec.frames.push({ t: Math.round((a + b) / 2 - t0), f });
+      const spent = performance.now() - a;
+      if (spent < 33) await sleep(33 - spent); // 초당 30장을 넘길 필요는 없다
+    }
+  }
+
+  function logCursor() { if (recording) rec.cursor.push([now(), Math.round(cur.x), Math.round(cur.y)]); }
+
+  async function moveTo(x, y, ms) {
+    const sx = cur.x, sy = cur.y;
+    const dist = Math.hypot(x - sx, y - sy);
+    const dur = ms != null ? ms : Math.max(320, Math.min(950, dist * 1.25));
+    const start = performance.now();
+    while (true) {
+      const p = Math.min(1, (performance.now() - start) / dur);
+      const e = ease(p);
+      cur.x = sx + (x - sx) * e; cur.y = sy + (y - sy) * e;
+      await page.mouse.move(cur.x, cur.y);
+      logCursor();
+      if (p >= 1) break;
+      await sleep(14);
+    }
+  }
+
+  async function smoothScroll(dy, ms) {
+    const dur = ms != null ? ms : Math.max(450, Math.min(1600, Math.abs(dy) * 1.1));
+    const a = now();
+    const start = performance.now();
+    let done = 0;
+    while (true) {
+      const p = Math.min(1, (performance.now() - start) / dur);
+      const want = dy * ease(p);
+      const step = want - done;
+      if (Math.abs(step) >= 1) { await page.mouse.wheel(0, step); done += step; }
+      if (p >= 1) break;
+      await sleep(14);
+    }
+    await sleep(120);
+    if (recording) rec.ranges.push({ t0: a, t1: now(), kind: 'scroll' });
+  }
+
+  async function locate(sel, timeout) {
+    const loc = page.locator(sel).first();
+    await loc.waitFor({ state: 'visible', timeout: timeout || 15000 });
+    let box = await loc.boundingBox();
+    if (!box) throw new Error('화면에서 위치를 찾지 못했어요: ' + sel);
+    // 화면 밖이면 순간 이동 대신 부드럽게 스크롤해서 가운데로 가져온다.
+    const cy = box.y + box.height / 2;
+    if (cy < 70 || cy > dev.height - 70) {
+      await smoothScroll(cy - dev.height / 2);
+      box = await loc.boundingBox();
+    }
+    return { loc, box };
+  }
+
+  function pointIn(box, at) {
+    const fx = at ? at[0] : 0.5, fy = at ? at[1] : 0.5;
+    return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+  }
+
+  async function guard(loc, step) {
+    if (!readonly || step.allow === true) return;
+    const label = await loc.evaluate((el) => (el.innerText || el.getAttribute('aria-label') || el.value || el.getAttribute('title') || '').trim().slice(0, 60)).catch(() => '');
+    if (RISKY.test(label)) {
+      throw new Error(`읽기 전용 장면에서 "${label}" 버튼은 누르지 않아요(결제·삭제·좋아요 같은 동작을 막는 안전장치). ` +
+        '테스트 환경이라 눌러도 된다면 scene 에 "mode":"test" 를, 이 한 번만 허용하려면 step 에 "allow":true 를 넣으세요.');
+    }
+  }
+
+  async function runStep(s) {
+    const d = s.do;
+    if (d === 'goto') {
+      await page.goto(resolveUrl(s.url, baseDir), { waitUntil: s.until || 'load', timeout: 45000 });
+    } else if (d === 'wait') {
+      if (s.ms != null) await sleep(s.ms);
+      if (s.selector) await page.locator(s.selector).first().waitFor({ state: s.state || 'visible', timeout: s.timeout || 20000 });
+      if (s.text) await page.getByText(s.text).first().waitFor({ state: 'visible', timeout: s.timeout || 20000 });
+      if (s.gone) await page.locator(s.gone).first().waitFor({ state: 'hidden', timeout: s.timeout || 20000 });
+      if (s.load) await page.waitForLoadState(s.load, { timeout: s.timeout || 30000 });
+    } else if (d === 'hold') {
+      const end = performance.now() + (s.ms || 600);
+      while (performance.now() < end) { logCursor(); await sleep(50); }
+    } else if (d === 'move' || d === 'hover') {
+      if (Array.isArray(s.to)) await moveTo(s.to[0], s.to[1], s.ms);
+      else { const { box } = await locate(s.to || s.target); const p = pointIn(box, s.at); await moveTo(p.x, p.y, s.ms); }
+    } else if (d === 'click') {
+      const { loc, box } = await locate(s.target);
+      await guard(loc, s);
+      const p = pointIn(box, s.at);
+      await moveTo(p.x, p.y, s.ms);
+      await sleep(s.pause != null ? s.pause : 140);
+      if (recording) rec.clicks.push([now(), Math.round(p.x), Math.round(p.y)]);
+      await page.mouse.down(); await sleep(70); await page.mouse.up();
+      await sleep(s.after != null ? s.after : 250);
+    } else if (d === 'type') {
+      if (s.target) await runStep({ do: 'click', target: s.target, allow: true, after: 150 });
+      const a = now();
+      const gap = 1000 / (s.cps || 13);
+      for (const ch of Array.from(s.text || '')) { await page.keyboard.type(ch); await sleep(gap * (0.7 + Math.random() * 0.6)); }
+      if (recording) rec.ranges.push({ t0: a, t1: now(), kind: 'type' });
+      await sleep(200);
+    } else if (d === 'press') {
+      await page.keyboard.press(s.key);
+      await sleep(s.after != null ? s.after : 200);
+    } else if (d === 'scroll') {
+      if (s.to) {
+        const loc = page.locator(s.to).first();
+        await loc.waitFor({ state: 'attached', timeout: 15000 });
+        const box = await loc.boundingBox();
+        if (box) await smoothScroll(box.y + box.height / 2 - dev.height * (s.align != null ? s.align : 0.5), s.ms);
+      } else await smoothScroll(s.by || 400, s.ms);
+    } else if (d === 'mark') {
+      let box = null;
+      if (s.target) { const r = await locate(s.target); box = r.box; }
+      if (recording) rec.marks.push({ t: now(), name: s.name, box });
+    } else if (d === 'eval') {
+      await page.evaluate(s.js);
+    } else {
+      throw new Error('알 수 없는 동작: ' + d);
+    }
+  }
+
+  let failed = null;
+  let where = '첫 화면 열기';
+  try {
+    if (scene.url) await page.goto(resolveUrl(scene.url, baseDir), { waitUntil: scene.until || 'load', timeout: 45000 });
+    let i = 0;
+    for (const s of scene.prepare || []) { i += 1; where = `준비 ${i}번째(${s.do})`; await runStep(s); }
+    await page.mouse.move(cur.x, cur.y);
+    await sleep(scene.settle != null ? scene.settle : 400);
+
+    t0 = performance.now();
+    recording = true;
+    const loop = captureLoop();
+    logCursor();
+    await sleep(350);
+    i = 0;
+    for (const s of scene.steps || []) { i += 1; where = `${i}번째 동작(${s.do}${s.target ? ' ' + s.target : ''})`; await runStep(s); }
+    await sleep(scene.tail != null ? scene.tail : 700);
+    logCursor();
+    stopCapture = true;
+    await loop;
+  } catch (e) {
+    failed = e;
+    stopCapture = true;
+    try { await page.screenshot({ path: path.join(out, 'error.png') }); } catch (_) {}
+  }
+
+  rec.duration = rec.frames.length ? rec.frames[rec.frames.length - 1].t : 0;
+  fs.writeFileSync(path.join(out, 'rec.json'), JSON.stringify(rec));
+  await browser.close();
+
+  if (failed) {
+    console.error(`✗ 녹화 중 ${where} 에서 멈췄어요: ${failed.message.split('\n')[0]}`);
+    console.error(`  그때 화면: ${path.join(out, 'error.png')}`);
+    process.exit(1);
+  }
+  const sec = rec.duration / 1000;
+  const fps = sec > 0 ? rec.frames.length / sec : 0;
+  console.log(`✓ 녹화 완료: ${id} — ${sec.toFixed(1)}초, ${rec.frames.length}장(초당 ${fps.toFixed(1)}장), 클릭 ${rec.clicks.length}회`);
+  console.log(`  저장: ${out}`);
+  if (fps < 12) console.log('  ! 초당 프레임이 낮아요. 다른 프로그램을 닫고 다시 찍으면 더 부드러워요.');
+})().catch((e) => { console.error('✗ ' + (e && e.message ? e.message : e)); process.exit(1); });

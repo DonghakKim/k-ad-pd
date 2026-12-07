@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+kad-demo/
+# 사용자 프로젝트에서 절대 올리면 안 되는 것
+auth.json
+*.auth.json

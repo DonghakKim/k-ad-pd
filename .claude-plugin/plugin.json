@@ -1,0 +1,10 @@
+{
+  "name": "k-ad-pd",
+  "version": "1.0.0",
+  "description": "한국 사업자를 위한 광고 영상 PD. 서비스·상품 페이지·블로그·인스타그램을 실제 화면으로 녹화하고, 브랜드에 맞춰 직접 디자인한 광고 영상을 만든다. 맥·윈도우 지원.",
+  "author": { "name": "한국벤더데이터 (견적나라)" },
+  "homepage": "https://github.com/DonghakKim/k-ad-pd",
+  "repository": "https://github.com/DonghakKim/k-ad-pd",
+  "license": "MIT",
+  "keywords": ["광고", "영상", "시연 영상", "릴스", "쇼츠", "video", "ad", "korean"]
+}

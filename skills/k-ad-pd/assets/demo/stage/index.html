@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>데모견적 광고</title>
+<link rel="stylesheet" href="/_kad/kad-stage.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="kad-stage">
+
+  <!-- 1. 훅: 퇴근 직전에 도착한 일 -->
+  <section class="scene hook" data-id="hook" data-dur="4.4">
+    <div class="meta tl">오후 6:42 <i></i> 총무팀</div>
+    <div class="clock" aria-hidden="true" data-nolint>18:4<span data-at="0" data-until="2.9">2</span><span data-at="2.9" data-sfx="tick">3</span></div>
+    <div class="toasts" data-role="ui">
+      <div class="toast" data-at="0.35" data-sfx="pop">
+        <b class="app"></b>
+        <div><p class="who">박 팀장 <span>지금</span></p><p class="msg">복합기 견적, 세 군데 비교해서 내일 오전까지 줘요</p></div>
+      </div>
+      <div class="toast" data-at="1.15" data-sfx="pop">
+        <b class="app"></b>
+        <div><p class="who">박 팀장 <span>지금</span></p><p class="msg">설치 일정이랑 약정도 같이요</p></div>
+      </div>
+    </div>
+    <h1 class="rise" data-at="1.9" data-split="word">퇴근 18분 전,<br>일이 도착했어요</h1>
+  </section>
+
+  <!-- 2. 쌓이는 일: 뒤 장면의 자막 셋이 이 셋에 하나씩 답한다 -->
+  <section class="scene pile" data-id="pile" data-dur="3.5">
+    <div class="meta tl">오후 6:43 <i></i> 해야 할 일</div>
+    <ol>
+      <li data-at="0.15" data-sfx="tick"><span class="no">01</span><span class="rise" data-split="word">업체 세 곳에 전화</span></li>
+      <li data-at="0.95" data-sfx="tick"><span class="no">02</span><span class="rise" data-split="word">견적서 메일 기다리기</span></li>
+      <li data-at="1.75" data-sfx="tick"><span class="no">03</span><span class="rise" data-split="word">엑셀로 비교표 만들기</span></li>
+    </ol>
+  </section>
+
+  <!-- 3. 해소: 실제 화면. 파란 면이 쓸고 지나가며 밝은 세계로 바뀐다 -->
+  <section class="scene demo" data-id="demo" data-overlap="0.5">
+    <div class="wipe"></div>
+    <div class="meta tl">데모견적 <i></i> 견적 비교</div>
+
+    <div class="caps">
+      <div class="cap" data-cap="0" data-out="0.22">
+        <span class="no">01</span>
+        <p class="rise" data-split="word">전화 대신,<br><em>한 줄</em>만 적으면</p>
+      </div>
+      <div class="cap" data-cap="mark:arrived" data-out="0.22" data-sfx="ding">
+        <span class="no">02</span>
+        <p class="rise" data-split="word">기다릴 것 없이<br><em>견적 세 건</em> 도착</p>
+      </div>
+      <div class="cap" data-cap="mark:table" data-out="0.22">
+        <span class="no">03</span>
+        <p class="rise" data-split="word"><em>비교표</em>는<br>이미 완성</p>
+      </div>
+      <div class="cap last" data-cap="mark:done">
+        <span class="no">18:51</span>
+        <p class="rise" data-split="word">퇴근 전에<br>보고까지 <em>끝</em></p>
+      </div>
+    </div>
+
+    <div class="win" data-only="16:9 1:1 4:5">
+      <div class="bar"><span></span>demo-gyeonjeok.example</div>
+      <kad-screen src="../rec/s1-desktop" speed="2"
+        zoom='[{"at":1.3,"scale":1.36,"focus":"cursor"},{"at":"mark:arrived-0.5","scale":1.32,"focus":"mark:arrived"},{"at":"mark:table-0.15","scale":1.5,"focus":"mark:table"}]'></kad-screen>
+    </div>
+    <div class="phone" data-only="9:16">
+      <kad-screen src="../rec/s1-mobile" speed="2"></kad-screen>
+    </div>
+  </section>
+
+  <!-- 4. 엔딩: 브랜드 문장 + 무엇을 하면 되는지 -->
+  <section class="scene end" data-id="end" data-dur="4.6" data-overlap="0.45">
+    <div class="meta tl on-blue">데모견적</div>
+    <div class="clock" aria-hidden="true" data-nolint>18:51</div>
+    <h2 class="rise" data-at="0.35" data-split="word">견적은 한 번에,<br>비교는 한눈에.</h2>
+    <div class="search" data-at="1.25" data-role="cta">
+      <i class="lens"></i>
+      <span class="q" data-type="9" data-type-delay="0.35">데모견적</span>
+      <span class="hint">네이버에서 검색</span>
+    </div>
+    <p class="fine" data-at="1.9" data-role="disclaimer">화면 속 회사·금액은 시연용 가상 데이터예요</p>
+  </section>
+
+</div>
+<script src="/_kad/kad-stage.js"></script>
+</body>
+</html>

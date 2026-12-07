@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1F5EFF">
+<meta property="og:site_name" content="데모견적">
+<title>데모견적 — 시연용 예제 서비스</title>
+<style>
+  :root { --brand:#1F5EFF; --brand-2:#00B894; --ink:#141824; --sub:#667085; --line:#E6E9F0; --bg:#F6F8FC; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 32px; background:#fff; border-bottom:1px solid var(--line); }
+  .logo { font-weight:800; font-size:20px; color:var(--brand); letter-spacing:-.02em; }
+  .logo small { font-weight:600; font-size:11px; color:var(--sub); margin-left:8px; }
+  nav a { margin-left:22px; color:var(--sub); text-decoration:none; font-size:14px; }
+  main { max-width:960px; margin:0 auto; padding:36px 24px 80px; }
+  h1 { font-size:30px; letter-spacing:-.03em; margin:0 0 8px; }
+  .lead { color:var(--sub); margin:0 0 24px; }
+  .ask { display:flex; gap:10px; background:#fff; padding:14px; border-radius:16px; border:1px solid var(--line); box-shadow:0 6px 24px rgba(20,24,36,.05); }
+  .ask input { flex:1; border:1px solid var(--line); border-radius:10px; padding:14px 16px; font-size:16px; outline:none; min-width:0; }
+  .ask input:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(31,94,255,.15); }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; padding:14px 20px; font-weight:700; }
+  .primary { background:var(--brand); color:#fff; }
+  .ghost { background:#EEF3FF; color:var(--brand); }
+  #status { margin:26px 0 12px; font-size:14px; color:var(--sub); min-height:20px; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:20px; opacity:0; transform:translateY(10px); transition:all .35s ease; }
+  .card.on { opacity:1; transform:none; }
+  .card h3 { margin:0 0 4px; font-size:17px; }
+  .card .meta { color:var(--sub); font-size:13px; }
+  .price { font-size:24px; font-weight:800; margin:14px 0 4px; letter-spacing:-.02em; }
+  .tag { display:inline-block; font-size:12px; font-weight:700; padding:4px 8px; border-radius:6px; background:#E7F9F3; color:#008E72; }
+  .actions { margin-top:22px; display:none; }
+  .actions.on { display:block; }
+  .modal { position:fixed; inset:0; background:rgba(20,24,36,.5); display:none; align-items:center; justify-content:center; padding:20px; }
+  .modal.on { display:flex; }
+  .sheet { background:#fff; border-radius:20px; padding:28px; width:min(680px,100%); box-shadow:0 30px 80px rgba(0,0,0,.3); }
+  .sheet h2 { margin:0 0 16px; font-size:22px; letter-spacing:-.02em; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  th, td { text-align:left; padding:12px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--sub); font-weight:600; font-size:13px; }
+  tr.best td { background:#F2F6FF; font-weight:700; }
+  .done { display:none; margin-top:18px; padding:14px 16px; border-radius:12px; background:#E7F9F3; color:#00735C; font-weight:700; }
+  .done.on { display:block; }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--brand); border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  footer { text-align:center; color:var(--sub); font-size:12px; padding:20px; }
+  @media (max-width:640px) {
+    header { padding:14px 18px; } nav { display:none; }
+    main { padding:24px 16px 60px; } h1 { font-size:24px; }
+    .ask { flex-direction:column; } .cards { grid-template-columns:1fr; }
+    th:nth-child(4), td:nth-child(4) { display:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">데모견적<small>시연용 예제</small></div>
+  <nav><a href="#">견적 요청</a><a href="#">받은 견적</a><a href="#">계약</a></nav>
+</header>
+<main>
+  <h1>필요한 것만 적으면, 견적이 모여요</h1>
+  <p class="lead">업체마다 전화하지 않아도 됩니다. 한 번 요청하고 한 화면에서 비교하세요.</p>
+  <div class="ask">
+    <input id="q" placeholder="예) 사무실 복합기 3대 렌탈" autocomplete="off">
+    <button id="send" class="primary">견적 요청</button>
+  </div>
+  <div id="status"></div>
+  <div class="cards" id="cards"></div>
+  <div class="actions" id="actions"><button id="compare" class="ghost">3곳 한눈에 비교하기</button></div>
+</main>
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h2>견적 비교표</h2>
+    <table>
+      <thead><tr><th>업체</th><th>월 요금</th><th>설치</th><th>약정</th></tr></thead>
+      <tbody>
+        <tr class="best"><td>가람오피스</td><td>87,000원</td><td>내일 오전</td><td>24개월</td></tr>
+        <tr><td>새봄렌탈</td><td>92,000원</td><td>3일 뒤</td><td>36개월</td></tr>
+        <tr><td>한빛사무기</td><td>99,000원</td><td>모레</td><td>24개월</td></tr>
+      </tbody>
+    </table>
+    <div style="margin-top:20px; display:flex; gap:10px; justify-content:flex-end;">
+      <button id="close" class="ghost">닫기</button>
+      <button id="pick" class="primary">가람오피스로 진행</button>
+    </div>
+    <div class="done" id="done">✓ 선택 완료 — 비교표를 그대로 보고서에 붙일 수 있어요</div>
+  </div>
+</div>
+<footer>화면 속 회사·금액은 모두 시연용 가상 데이터예요.</footer>
+<script>
+  const data = [
+    { n:'가람오피스', m:'설치 내일 오전 · 24개월', p:'월 87,000원', t:'가장 저렴' },
+    { n:'새봄렌탈', m:'설치 3일 뒤 · 36개월', p:'월 92,000원', t:'' },
+    { n:'한빛사무기', m:'설치 모레 · 24개월', p:'월 99,000원', t:'' },
+  ];
+  const $ = (id) => document.getElementById(id);
+  $('send').onclick = () => {
+    if (!$('q').value.trim()) { $('q').focus(); return; }
+    $('status').innerHTML = '<span class="spinner"></span>업체에 요청을 보내는 중…';
+    $('cards').innerHTML = ''; $('actions').classList.remove('on');
+    setTimeout(() => {
+      $('status').textContent = '견적 3건이 도착했어요';
+      data.forEach((d, i) => {
+        const el = document.createElement('div'); el.className = 'card';
+        el.innerHTML = `<h3>${d.n}</h3><div class="meta">${d.m}</div><div class="price">${d.p}</div>${d.t ? `<span class="tag">${d.t}</span>` : ''}`;
+        $('cards').appendChild(el);
+        setTimeout(() => el.classList.add('on'), 150 + i * 220);
+      });
+      setTimeout(() => $('actions').classList.add('on'), 900);
+    }, 1100);
+  };
+  $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
+  $('compare').onclick = () => $('modal').classList.add('on');
+  $('close').onclick = () => $('modal').classList.remove('on');
+  $('pick').onclick = () => $('done').classList.add('on');
+</script>
+</body>
+</html>
