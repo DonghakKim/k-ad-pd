@@ -50,7 +50,8 @@ function resolveUrl(u, baseDir) {
   const dev = Object.assign({}, DEVICES[scene.device || 'desktop'] || DEVICES.desktop, scene.viewport || {});
   const readonly = (scene.mode || 'readonly') !== 'test';
 
-  const browser = await chromium.launch({ headless: !opt.headed });
+  // 실제 배율을 dpr 로 맞춰야 화면 송출(screencast)이 선명하게 나온다. 에뮬레이션만으로는 1배로 찍힌다.
+  const browser = await chromium.launch({ headless: !opt.headed, args: ['--force-device-scale-factor=' + dev.dpr] });
   const ctxOpt = {
     viewport: { width: dev.width, height: dev.height },
     deviceScaleFactor: dev.dpr,
@@ -75,15 +76,12 @@ function resolveUrl(u, baseDir) {
     .concat((scene.blur || []).map((s) => `${s}{filter:blur(9px)!important}`))
     .join('\n');
   if (css) {
+    // 화면 요소를 건드리지 않는 방식(문서에 스타일시트를 덧붙임)으로 넣는다.
+    // <style> 태그를 끼워 넣으면 React·Next.js 사이트가 화면을 통째로 다시 그리며 입력이 날아갈 수 있다.
     await context.addInitScript((cssText) => {
-      const add = () => {
-        if (document.getElementById('__kad_css')) return;
-        const st = document.createElement('style');
-        st.id = '__kad_css'; st.textContent = cssText;
-        (document.head || document.documentElement).appendChild(st);
-      };
-      add();
-      document.addEventListener('DOMContentLoaded', add);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(cssText);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }, css);
   }
 
@@ -102,26 +100,31 @@ function resolveUrl(u, baseDir) {
   const now = () => (recording ? Math.round(performance.now() - t0) : 0);
   const cur = { x: Math.round(dev.width * 0.62), y: Math.round(dev.height * 0.72) };
 
-  async function captureLoop() {
-    let n = 0;
-    while (!stopCapture) {
-      const a = performance.now();
-      let shot;
-      try {
-        // clip.scale 을 줘야 배율(dpr)만큼 선명한 화면이 나온다. 없으면 1배로 찍힌다.
-        shot = await cdp.send('Page.captureScreenshot', {
-          format: 'jpeg', quality: 90, optimizeForSpeed: true,
-          clip: { x: 0, y: 0, width: dev.width, height: dev.height, scale: dev.dpr },
-        });
-      } catch (e) { if (stopCapture) break; await sleep(30); continue; }
-      const b = performance.now();
-      n += 1;
-      const f = String(n).padStart(6, '0') + '.jpg';
-      fs.writeFileSync(path.join(framesDir, f), Buffer.from(shot.data, 'base64'));
-      rec.frames.push({ t: Math.round((a + b) / 2 - t0), f });
-      const spent = performance.now() - a;
-      if (spent < 33) await sleep(33 - spent); // 초당 30장을 넘길 필요는 없다
-    }
+  // 화면 송출(screencast)로 찍는다: 화면이 바뀔 때마다 지금 보이는 영역이 그대로 온다.
+  // (clip 을 준 스크린샷은 스크롤하면 문서 맨 위를 찍어 버려서 쓰지 않는다.)
+  let frameNo = 0;
+  const writes = [];
+  const saveFrame = (data, t) => {
+    frameNo += 1;
+    const f = String(frameNo).padStart(6, '0') + '.jpg';
+    rec.frames.push({ t, f });
+    writes.push(fs.promises.writeFile(path.join(framesDir, f), Buffer.from(data, 'base64')));
+  };
+  cdp.on('Page.screencastFrame', (fr) => {
+    cdp.send('Page.screencastFrameAck', { sessionId: fr.sessionId }).catch(() => {});
+    if (recording && !stopCapture) saveFrame(fr.data, Math.round(performance.now() - t0));
+  });
+  async function startCapture() {
+    const first = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
+    saveFrame(first.data, 0); // 송출은 화면이 바뀌어야 오므로 첫 장은 직접 찍는다
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: dev.width * dev.dpr, maxHeight: dev.height * dev.dpr, everyNthFrame: 1 });
+  }
+  async function endCapture() {
+    stopCapture = true;
+    await cdp.send('Page.stopScreencast').catch(() => {});
+    // 마지막 장면이 멈춰 있던 시간까지 길이에 넣는다
+    if (rec.frames.length) rec.frames.push({ t: Math.round(performance.now() - t0), f: rec.frames[rec.frames.length - 1].f });
+    await Promise.all(writes);
   }
 
   function logCursor() { if (recording) rec.cursor.push([now(), Math.round(cur.x), Math.round(cur.y)]); }
@@ -165,8 +168,10 @@ function resolveUrl(u, baseDir) {
     let box = await loc.boundingBox();
     if (!box) throw new Error('화면에서 위치를 찾지 못했어요: ' + sel);
     // 화면 밖이면 순간 이동 대신 부드럽게 스크롤해서 가운데로 가져온다.
+    // 화면에 붙어 있는 요소(하단 고정 막대 등)는 스크롤해도 안 움직이므로 건너뛴다.
     const cy = box.y + box.height / 2;
-    if (cy < 70 || cy > dev.height - 70) {
+    const pinned = await loc.evaluate((el) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; }).catch(() => false);
+    if (!pinned && (cy < 60 || cy > dev.height - 60)) {
       await smoothScroll(cy - dev.height / 2);
       box = await loc.boundingBox();
     }
@@ -206,14 +211,20 @@ function resolveUrl(u, baseDir) {
     } else if (d === 'click') {
       const { loc, box } = await locate(s.target);
       await guard(loc, s);
-      const p = pointIn(box, s.at);
+      let p = pointIn(box, s.at);
       await moveTo(p.x, p.y, s.ms);
+      // 커서가 가는 동안 화면이 밀렸을 수 있다(늦게 뜨는 배너, 등장 애니메이션). 누르기 직전에 자리를 다시 잰다.
+      const again = await loc.boundingBox();
+      if (again) { const q = pointIn(again, s.at); if (Math.hypot(q.x - p.x, q.y - p.y) > 3) { p = q; await moveTo(p.x, p.y, 180); } }
       await sleep(s.pause != null ? s.pause : 140);
       if (recording) rec.clicks.push([now(), Math.round(p.x), Math.round(p.y)]);
       await page.mouse.down(); await sleep(70); await page.mouse.up();
       await sleep(s.after != null ? s.after : 250);
     } else if (d === 'type') {
-      if (s.target) await runStep({ do: 'click', target: s.target, allow: true, after: 150 });
+      if (s.target) {
+        await runStep({ do: 'click', target: s.target, allow: true, after: 150 });
+        await page.locator(s.target).first().focus().catch(() => {}); // 글자가 엉뚱한 곳에 들어가지 않게
+      }
       const a = now();
       const gap = 1000 / (s.cps || 13);
       for (const ch of Array.from(s.text || '')) { await page.keyboard.type(ch); await sleep(gap * (0.7 + Math.random() * 0.6)); }
@@ -251,18 +262,17 @@ function resolveUrl(u, baseDir) {
 
     t0 = performance.now();
     recording = true;
-    const loop = captureLoop();
+    await startCapture();
     logCursor();
     await sleep(350);
     i = 0;
     for (const s of scene.steps || []) { i += 1; where = `${i}번째 동작(${s.do}${s.target ? ' ' + s.target : ''})`; await runStep(s); }
     await sleep(scene.tail != null ? scene.tail : 700);
     logCursor();
-    stopCapture = true;
-    await loop;
+    await endCapture();
   } catch (e) {
     failed = e;
-    stopCapture = true;
+    await endCapture().catch(() => {});
     try { await page.screenshot({ path: path.join(out, 'error.png') }); } catch (_) {}
   }
 
@@ -276,8 +286,6 @@ function resolveUrl(u, baseDir) {
     process.exit(1);
   }
   const sec = rec.duration / 1000;
-  const fps = sec > 0 ? rec.frames.length / sec : 0;
-  console.log(`✓ 녹화 완료: ${id} — ${sec.toFixed(1)}초, ${rec.frames.length}장(초당 ${fps.toFixed(1)}장), 클릭 ${rec.clicks.length}회`);
+  console.log(`✓ 녹화 완료: ${id} — ${sec.toFixed(1)}초, ${frameNo}장(화면이 바뀔 때만 찍어요), 클릭 ${rec.clicks.length}회`);
   console.log(`  저장: ${out}`);
-  if (fps < 12) console.log('  ! 초당 프레임이 낮아요. 다른 프로그램을 닫고 다시 찍으면 더 부드러워요.');
 })().catch((e) => { console.error('✗ ' + (e && e.message ? e.message : e)); process.exit(1); });

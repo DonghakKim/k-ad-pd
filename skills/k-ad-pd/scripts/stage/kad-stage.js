@@ -279,7 +279,9 @@
       while (b !== sceneEl && INLINE.has(b.tagName)) b = b.parentElement;
       if (seen.has(b)) continue;
       seen.add(b);
-      const text = b.innerText !== undefined ? b.textContent.replace(/\s+/g, ' ').trim() : '';
+      const copy = b.cloneNode(true);
+      for (const br of copy.querySelectorAll('br')) br.replaceWith(' '); // 줄바꿈은 띄어쓰기로 읽는다
+      const text = copy.textContent.replace(/\s+/g, ' ').trim();
       if (!text) continue;
       const roleEl = b.closest('[data-role]');
       out.push({ scene: id, role: roleEl ? roleEl.dataset.role : (b.closest('[data-cap]') ? 'caption' : 'text'), text });
