@@ -1,4 +1,4 @@
-"""문구 검사: 번역투·과장 표현·빠진 것(CTA, 가상 데이터 고지)을 합성 전에 잡는다.
+"""문구·잘림 검사: 번역투·과장 표현·빠진 것(CTA, 가상 데이터 고지)과, 녹화 화면이 잘려 보이는 곳을 합성 전에 잡는다.
 
 스테이지를 실제로 열어 화면에 나오는 글을 모은다. 그래서 보이는 그대로를 검사한다.
 """
@@ -58,12 +58,45 @@ def check(texts, roles, fmts, proj, timeline, problems):
     return found
 
 
+def check_cuts(cuts, fmt):
+    """잘림 검사: 녹화 화면이 영상에서 온전히 보이는지. (level, 위치, 글, 이유, 제안)"""
+    found = []
+    for c in cuts or []:
+        where = "%s · %s · %s" % (fmt, c["scene"], c.get("src", ""))
+        k = c["kind"]
+        if k == "crop":
+            lvl = "block" if c["hidden"] > 0.25 or c["cut"] >= 3 else "note"
+            found.append((lvl, where, "", "녹화 화면의 %d%%가 틀 밖으로 잘려요(aspect). 중간에서 끊기는 요소 %d개" % (round(c["hidden"] * 100), c["cut"]),
+                          "보여 줄 부분을 요소로 지정하세요: frame=\"mark:이름\". 또는 이 비율에 맞는 viewport 로 다시 녹화하세요"))
+        elif k == "frame-cut":
+            found.append(("note", where, "", "frame 으로 담은 범위가 요소 %d개를 중간에서 잘라요" % c["cut"], "pad 를 키우거나, 더 바깥 요소에 mark 를 찍어 frame 으로 지정하세요"))
+        elif k == "zoom-cut":
+            found.append(("block" if not c.get("fit") else "note", where, "", "%.1f초: %.2f배 확대에서 요소 %d개가 중간에서 잘려요" % (c["t"], c["scale"], c["cut"]),
+                          "배율·점(scale/focus) 대신 요소로 지정하세요: {\"at\":…, \"fit\":\"mark:이름\"}" if not c.get("fit") else "대상을 더 좁은 요소로 잡거나(\"mark:이름:box\") pad 를 조정하고, still 로 그 시각을 확인하세요"))
+        elif k == "follow":
+            found.append(("note", where, "", "%.1f초: 커서를 따라가는 확대라 무엇이 잘릴지 보장하지 못해요" % c["t"], "\"fit\":\"target\" 또는 \"fit\":\"mark:이름\" 으로 바꾸면 요소가 온전히 담겨요"))
+        elif k == "stale":
+            found.append(("block", where, "", "표시(mark)를 찍은 뒤 화면이 스크롤돼서 자리가 달라졌어요", "스크롤이 끝난 뒤에 mark 를 찍도록 녹화 대본을 고치세요"))
+        elif k == "offstage":
+            found.append(("block" if c["visible"] < 0.9 else "note", where, "", "화면 틀의 %d%%만 보여요(무대 밖으로 나가거나 감싼 틀에 잘림)" % round(c["visible"] * 100), "틀의 너비·위치를 줄여 무대 안에 다 들어오게 하세요. 일부러 걸친 구성이면 넘어가도 돼요"))
+        elif k == "unsafe":
+            found.append(("note", where, "", "화면의 %d%%가 릴스·쇼츠 버튼이 덮는 자리(위 10%%, 아래 17%%)에 걸쳐요" % round(c["part"] * 100), "틀을 줄이거나 --safe-t / --safe-b 안쪽으로 옮기세요"))
+        elif k == "covered":
+            found.append(("note", where, "", "다른 요소(%s)가 화면의 %d%%를 덮어요" % (c.get("by", ""), round(c["part"] * 100)), "자막·장식이 화면 위에 올라가지 않게 자리를 나누세요. 의도한 겹침이면 넘어가도 돼요"))
+        elif k == "small":
+            found.append(("note", where, "", "화면이 작게 들어가 글자를 읽기 어려워요(실제 크기의 %d%%)" % round(c["scale"] * 100), "틀을 키우거나, 말하는 부분을 fit 으로 확대하거나, 더 좁은 viewport 로 녹화하세요"))
+    return found
+
+
 def run(args):
     html = stage.resolve(args.stage)
     proj, _ = stage.project_of(html)
     fmts = stage.formats_of(getattr(args, "format", ""), proj)
     data = stage.info(html, fmts[0])
     found = check(data["texts"], data["roles"], fmts, proj, data["timeline"], data.get("problems", []))
+    found += check_cuts(data.get("cuts"), fmts[0])
+    for f in fmts[1:]:  # 잘림은 비율마다 다르다
+        found += check_cuts(stage.info(html, f).get("cuts"), f)
     names = {"block": "고쳐야 해요", "confirm": "사용자에게 확인하세요", "note": "참고"}
     for level in ("block", "confirm", "note"):
         rows = [f for f in found if f[0] == level]
@@ -78,7 +111,7 @@ def run(args):
     nb = sum(1 for f in found if f[0] == "block")
     nc = sum(1 for f in found if f[0] == "confirm")
     if not found:
-        C.say("✓ 문구 검사 통과: 걸리는 표현이 없어요. (글 %d개, %.1f초)" % (len(data["texts"]), data["timeline"]["duration"]))
+        C.say("✓ 검사 통과: 걸리는 표현도, 잘리는 화면도 없어요. (글 %d개, %.1f초)" % (len(data["texts"]), data["timeline"]["duration"]))
     else:
-        C.say("문구 검사: 고칠 것 %d건, 확인할 것 %d건, 참고 %d건" % (nb, nc, len(found) - nb - nc))
+        C.say("검사 결과: 고칠 것 %d건, 확인할 것 %d건, 참고 %d건" % (nb, nc, len(found) - nb - nc))
     return 1 if nb else 0

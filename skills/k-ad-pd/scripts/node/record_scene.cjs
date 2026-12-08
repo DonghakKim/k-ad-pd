@@ -91,7 +91,7 @@ function resolveUrl(u, baseDir) {
   const rec = {
     id, url: scene.url || null, device: scene.device || 'desktop',
     viewport: { width: dev.width, height: dev.height, dpr: dev.dpr, mobile: !!dev.mobile },
-    frames: [], cursor: [], clicks: [], ranges: [], marks: [], engine: 1,
+    frames: [], cursor: [], clicks: [], ranges: [], marks: [], targets: [], layouts: [], engine: 2,
   };
 
   let t0 = 0;
@@ -127,6 +127,78 @@ function resolveUrl(u, baseDir) {
     await Promise.all(writes);
   }
 
+
+  // ── 잘림 방지용 기록 ─────────────────────────────────────────────
+  // 확대하거나 일부만 보여 줄 때 글·그림·카드를 중간에서 자르지 않도록, 화면에 무엇이 어디 있는지 적어 둔다.
+  // blocks: [x, y, w, h, 종류]  종류 0 = 글·버튼·아이콘 한 덩이, 1 = 카드·상자, 2 = 큰 그림(잘려도 덜 거슬린다)
+  const LAYOUT_FN = () => {
+    const vw = innerWidth, vh = innerHeight, out = [];
+    const LEAF = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'svg']);
+    const PIC = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'svg']);
+    const all = document.body ? document.body.getElementsByTagName('*') : [];
+    for (let i = 0; i < all.length && out.length < 700; i++) {
+      const el = all[i], tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'BR') continue;
+      let kind = -1, r = null;
+      if (LEAF.has(tag)) { r = el.getBoundingClientRect(); kind = PIC.has(tag) && r.width * r.height > 14400 ? 2 : 0; }
+      else {
+        let text = false;
+        for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue.trim().length > 1) { text = true; break; }
+        if (text) { const rg = document.createRange(); rg.selectNodeContents(el); r = rg.getBoundingClientRect(); kind = 0; }
+      }
+      if (kind < 0) {
+        const b = el.getBoundingClientRect();
+        if (b.width < 48 || b.height < 36 || b.width > vw * 0.72 || b.height > vh * 0.8) continue;
+        const cs = getComputedStyle(el);
+        if (parseFloat(cs.borderTopWidth) > 0 || cs.boxShadow !== 'none' || (parseFloat(cs.borderTopLeftRadius) > 0 && cs.backgroundColor !== 'rgba(0, 0, 0, 0)')) { kind = 1; r = b; }
+      }
+      if (kind < 0 || !r) continue;
+      if (r.width < 6 || r.height < 6) continue;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) continue;
+      if (r.width > vw * 0.9 && r.height > vh * 0.6) continue; // 배경급은 뺀다
+      if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), kind]);
+    }
+    return out;
+  };
+  let lastLayout = '';
+  async function snapLayout() {
+    if (!recording || stopCapture) return;
+    try {
+      const blocks = await page.evaluate(LAYOUT_FN);
+      const key = JSON.stringify(blocks);
+      if (key === lastLayout) return;
+      lastLayout = key;
+      rec.layouts.push({ t: now(), blocks });
+    } catch (_) { /* 화면이 넘어가는 중이면 다음 기회에 */ }
+  }
+  // 대상 요소와, 그것이 속한 "한 덩어리"(카드·입력 상자·표 한 줄 등)의 자리
+  const TARGET_FN = (el) => {
+    const vw = innerWidth, vh = innerHeight;
+    const R = (r) => { const x = Math.max(0, r.left), y = Math.max(0, r.top); return { x: Math.round(x), y: Math.round(y), width: Math.round(Math.min(vw, r.right) - x), height: Math.round(Math.min(vh, r.bottom) - y) }; };
+    const r0 = el.getBoundingClientRect();
+    const TAGS = new Set(['FORM', 'SECTION', 'ARTICLE', 'LI', 'DIALOG', 'TR', 'FIELDSET', 'TABLE', 'ASIDE']);
+    let ctx = null;
+    for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      if (r.width > vw * 0.94 && r.height > vh * 0.7) break; // 페이지 전체급
+      if (r.width < Math.max(r0.width * 1.25, 160) && r.height < Math.max(r0.height * 1.6, 60)) continue; // 대상과 거의 같은 크기
+      const cs = getComputedStyle(e);
+      const boxy = (parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderLeftWidth) > 0) || cs.boxShadow !== 'none' || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(cs.borderTopLeftRadius) > 0)
+        || TAGS.has(e.tagName) || /dialog|group|listitem|region|form|search|row/.test(e.getAttribute('role') || '');
+      if (boxy) { ctx = R(r); break; }
+    }
+    return { box: R(r0), ctx };
+  };
+  async function noteTarget(loc, kind, name) {
+    if (!recording) return null;
+    try {
+      const info = await loc.evaluate(TARGET_FN);
+      rec.targets.push(Object.assign({ t: now(), kind }, name ? { name } : {}, info));
+      return info;
+    } catch (_) { return null; }
+  }
+
   function logCursor() { if (recording) rec.cursor.push([now(), Math.round(cur.x), Math.round(cur.y)]); }
 
   async function moveTo(x, y, ms) {
@@ -160,6 +232,7 @@ function resolveUrl(u, baseDir) {
     }
     await sleep(120);
     if (recording) rec.ranges.push({ t0: a, t1: now(), kind: 'scroll' });
+    await snapLayout();
   }
 
   async function locate(sel, timeout) {
@@ -202,12 +275,13 @@ function resolveUrl(u, baseDir) {
       if (s.text) await page.getByText(s.text).first().waitFor({ state: 'visible', timeout: s.timeout || 20000 });
       if (s.gone) await page.locator(s.gone).first().waitFor({ state: 'hidden', timeout: s.timeout || 20000 });
       if (s.load) await page.waitForLoadState(s.load, { timeout: s.timeout || 30000 });
+      await snapLayout();
     } else if (d === 'hold') {
       const end = performance.now() + (s.ms || 600);
       while (performance.now() < end) { logCursor(); await sleep(50); }
     } else if (d === 'move' || d === 'hover') {
       if (Array.isArray(s.to)) await moveTo(s.to[0], s.to[1], s.ms);
-      else { const { box } = await locate(s.to || s.target); const p = pointIn(box, s.at); await moveTo(p.x, p.y, s.ms); }
+      else { const { loc, box } = await locate(s.to || s.target); const p = pointIn(box, s.at); await moveTo(p.x, p.y, s.ms); await noteTarget(loc, 'move'); }
     } else if (d === 'click') {
       const { loc, box } = await locate(s.target);
       await guard(loc, s);
@@ -217,12 +291,15 @@ function resolveUrl(u, baseDir) {
       const again = await loc.boundingBox();
       if (again) { const q = pointIn(again, s.at); if (Math.hypot(q.x - p.x, q.y - p.y) > 3) { p = q; await moveTo(p.x, p.y, 180); } }
       await sleep(s.pause != null ? s.pause : 140);
+      await snapLayout();
+      await noteTarget(loc, s._kind || 'click');
       if (recording) rec.clicks.push([now(), Math.round(p.x), Math.round(p.y)]);
       await page.mouse.down(); await sleep(70); await page.mouse.up();
       await sleep(s.after != null ? s.after : 250);
+      await snapLayout();
     } else if (d === 'type') {
       if (s.target) {
-        await runStep({ do: 'click', target: s.target, allow: true, after: 150 });
+        await runStep({ do: 'click', target: s.target, allow: true, after: 150, _kind: 'type' });
         await page.locator(s.target).first().focus().catch(() => {}); // 글자가 엉뚱한 곳에 들어가지 않게
       }
       const a = now();
@@ -230,9 +307,11 @@ function resolveUrl(u, baseDir) {
       for (const ch of Array.from(s.text || '')) { await page.keyboard.type(ch); await sleep(gap * (0.7 + Math.random() * 0.6)); }
       if (recording) rec.ranges.push({ t0: a, t1: now(), kind: 'type' });
       await sleep(200);
+      await snapLayout();
     } else if (d === 'press') {
       await page.keyboard.press(s.key);
       await sleep(s.after != null ? s.after : 200);
+      await snapLayout();
     } else if (d === 'scroll') {
       if (s.to) {
         const loc = page.locator(s.to).first();
@@ -241,9 +320,18 @@ function resolveUrl(u, baseDir) {
         if (box) await smoothScroll(box.y + box.height / 2 - dev.height * (s.align != null ? s.align : 0.5), s.ms);
       } else await smoothScroll(s.by || 400, s.ms);
     } else if (d === 'mark') {
-      let box = null;
-      if (s.target) { const r = await locate(s.target); box = r.box; }
-      if (recording) rec.marks.push({ t: now(), name: s.name, box });
+      // target 은 선택자 하나 또는 여러 개(여러 개면 모두를 감싸는 자리). 그 요소가 속한 덩어리(ctx)도 함께 적는다.
+      const at = now(); // 자리를 재는 데 걸린 시간은 빼고, 표시를 찍은 순간을 적는다
+      let box = null, ctx = null;
+      for (const sel of [].concat(s.target || [])) {
+        const r = await locate(sel);
+        const info = await noteTarget(r.loc, 'mark', s.name);
+        const b = (info && info.box) || { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height };
+        const uni = (a, c) => { if (!a) return c; if (!c) return a; const x = Math.min(a.x, c.x), y = Math.min(a.y, c.y); return { x, y, width: Math.max(a.x + a.width, c.x + c.width) - x, height: Math.max(a.y + a.height, c.y + c.height) - y }; };
+        box = uni(box, b); ctx = uni(ctx, (info && info.ctx) || b);
+      }
+      await snapLayout();
+      if (recording) rec.marks.push({ t: at, name: s.name, box, ctx });
     } else if (d === 'eval') {
       await page.evaluate(s.js);
     } else {
@@ -264,11 +352,13 @@ function resolveUrl(u, baseDir) {
     recording = true;
     await startCapture();
     logCursor();
+    await snapLayout();
     await sleep(350);
     i = 0;
     for (const s of scene.steps || []) { i += 1; where = `${i}번째 동작(${s.do}${s.target ? ' ' + s.target : ''})`; await runStep(s); }
     await sleep(scene.tail != null ? scene.tail : 700);
     logCursor();
+    await snapLayout();
     await endCapture();
   } catch (e) {
     failed = e;

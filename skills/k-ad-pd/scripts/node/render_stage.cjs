@@ -107,7 +107,8 @@ function serve(root, port) {
   if (o.cmd === 'info') {
     const texts = await page.evaluate(() => window.KAD.texts);
     const roles = await page.evaluate(() => [...document.querySelectorAll('[data-role]')].map((e) => ({ role: e.dataset.role, text: e.textContent.replace(/\s+/g, ' ').trim() })));
-    process.stdout.write(JSON.stringify({ timeline: tl, texts, roles, problems: [...new Set(problems)] }));
+    const cuts = await page.evaluate(() => (window.KAD.audit ? window.KAD.audit() : []));
+    process.stdout.write(JSON.stringify({ timeline: tl, texts, roles, cuts, problems: [...new Set(problems)] }));
   } else if (o.cmd === 'still') {
     const outDir = path.resolve(o.out || path.join(root, 'stills'));
     fs.mkdirSync(outDir, { recursive: true });

@@ -79,6 +79,29 @@
     }
   }
 
+  // ── 사각형 도우미(녹화 화면 좌표, CSS px) ─────────────────────────
+  const rc = (b) => (b ? { x: b.x, y: b.y, w: b.width != null ? b.width : b.w, h: b.height != null ? b.height : b.h } : null);
+  const rUnion = (a, b) => { if (!a) return b; if (!b) return a; const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+  const rInter = (a, b) => { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y; return w > 0 && h > 0 ? { x, y, w, h } : null; };
+  const rPad = (a, p) => ({ x: a.x - p, y: a.y - p, w: a.w + 2 * p, h: a.h + 2 * p });
+  const rArea = (a) => (a ? a.w * a.h : 0);
+  // 보이는 영역(view)이 화면 요소들을 얼마나 "중간에서" 자르는가. 0 이면 아무것도 안 자른다.
+  function cutCost(view, blocks, bounds, list) {
+    let cost = 0;
+    const va = rArea(view);
+    for (const b of blocks) {
+      const u = rInter({ x: b[0], y: b[1], w: b[2], h: b[3] }, bounds); // 녹화 화면 밖으로 나간 부분은 따지지 않는다
+      if (!u) continue;
+      const i = rInter(u, view);
+      const f = i ? rArea(i) / rArea(u) : 0;
+      if (f <= 0.03 || f >= 0.97) continue;
+      const w = b[4] === 2 ? 0.3 : (b[4] === 1 ? 0.45 : 1) * clamp(Math.sqrt(rArea(u) / va) * 5, 0.35, 1.6); // 글·버튼이 잘리는 것이 가장 나쁘다
+      cost += w * (0.3 + 2.4 * Math.min(f, 1 - f));
+      if (list && b[4] !== 2) list.push(u);
+    }
+    return cost;
+  }
+
   // ── 녹화 화면 <kad-screen> ────────────────────────────────────────
   const CURSOR_SVG = '<svg viewBox="0 0 28 36" xmlns="http://www.w3.org/2000/svg"><path d="M3 2.5v25.2l6.9-5.9 4.5 10.9 4.6-1.9-4.5-10.7h9.2z" fill="#111318" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>';
 
@@ -106,15 +129,47 @@
       this.marks = {};
       for (const m of r.marks || []) this.marks[m.name] = m;
 
-      const asp = el.getAttribute('aspect');
-      let viewAsp = this.cssW / this.cssH;
-      if (asp) { const [a, b] = asp.split('/').map(Number); viewAsp = b ? a / b : a; }
-      // 틀 비율이 녹화와 다르면 꽉 채우도록 자른다(가운데 또는 anchor 기준)
+      this.targets = (r.targets || []).map((x) => ({ t: x.t / 1000, kind: x.kind, name: x.name, box: rc(x.box), ctx: rc(x.ctx) }));
+      this.layouts = (r.layouts || []).map((x) => ({ t: x.t / 1000, blocks: x.blocks }));
+      this.full = { x: 0, y: 0, w: this.cssW, h: this.cssH };
+      this.notes = [];
+
+      // 보여 줄 범위(box). 기본은 녹화 화면 전체.
+      //  frame="mark:이름"  그 요소(들)가 온전히 들어오게 담는다. aspect 를 같이 주면 그 비율이 되도록 "더" 보여 준다(자르지 않는다).
+      //  aspect="4/3" 만    그 비율로 잘라 담는다. anchor 가 없으면 요소를 가장 덜 자르는 자리를 고른다.
+      const asp = el.getAttribute('aspect'), frame = el.getAttribute('frame');
       const recAsp = this.cssW / this.cssH;
-      let bw = this.cssW, bh = this.cssH;
-      if (recAsp > viewAsp) bw = this.cssH * viewAsp; else bh = this.cssW / viewAsp;
-      const anchor = (el.getAttribute('anchor') || '0.5,0').split(',').map(Number);
-      this.box = { x: (this.cssW - bw) * anchor[0], y: (this.cssH - bh) * (anchor[1] || 0), w: bw, h: bh };
+      let viewAsp = recAsp;
+      if (asp) { const [a, b] = asp.split('/').map(Number); viewAsp = b ? a / b : a; }
+      this.framed = !!frame;
+      if (frame) {
+        const ft = this.specTime(frame);
+        let R = this.specRect(frame, ft);
+        if (!R) throw new Error(`frame="${frame}" 의 자리를 알 수 없어요. 녹화할 때 mark 에 target 을 주었는지 확인하세요.`);
+        R = rInter(rPad(R, num(el.getAttribute('pad'), Math.round(this.cssW * 0.012))), this.full) || this.full;
+        if (asp) R = this.growTo(R, viewAsp, this.full);
+        this.box = R;
+        viewAsp = R.w / R.h;
+        this.boxT = ft;
+      } else {
+        let bw = this.cssW, bh = this.cssH;
+        if (recAsp > viewAsp) bw = this.cssH * viewAsp; else bh = this.cssW / viewAsp;
+        const given = el.getAttribute('anchor');
+        let ax = 0.5, ay = 0;
+        if (given) { const v = given.split(',').map(Number); ax = v[0]; ay = v[1] || 0; }
+        else if (asp && this.layouts.length) {
+          // 가장 덜 자르는 자리를 찾는다
+          const blocks = this.layoutAt(0); let best = Infinity;
+          for (let k = 0; k <= 20; k++) {
+            const fx = recAsp > viewAsp ? k / 20 : 0.5, fy = recAsp > viewAsp ? 0 : k / 20;
+            const c = cutCost({ x: (this.cssW - bw) * fx, y: (this.cssH - bh) * fy, w: bw, h: bh }, blocks, this.full) + Math.abs(k / 20 - (recAsp > viewAsp ? 0.5 : 0)) * 0.2;
+            if (c < best - 1e-9) { best = c; ax = fx; ay = fy; }
+          }
+        }
+        this.box = { x: (this.cssW - bw) * ax, y: (this.cssH - bh) * ay, w: bw, h: bh };
+        this.boxT = 0;
+      }
+      const bw = this.box.w, bh = this.box.h;
 
       el.innerHTML = '';
       const view = (this.view = document.createElement('div'));
@@ -139,7 +194,89 @@
       this.ripples = [];
       this._src = null;
     }
-    time(v) { // 숫자(녹화 초) 또는 "mark:이름", "mark:이름+0.5", "end"
+    layoutAt(rt) { // 그 시각의 화면 구성(가장 가까운 앞 기록)
+      const L = this.layouts;
+      if (!L || !L.length) return [];
+      let best = L[0];
+      for (const l of L) { if (l.t <= rt + 0.05) best = l; else break; }
+      return best.blocks;
+    }
+    scrollsBetween(a, b) { return this.ranges.some((r) => r.kind === 'scroll' && r.t1 > a + 0.02 && r.t0 < b - 0.02); }
+    growTo(R, asp, bounds) { // R 을 포함하면서 비율이 asp 가 되게 넓힌다. bounds 를 넘으면 안으로 민다.
+      let w = R.w, h = R.h;
+      if (w / h < asp) w = h * asp; else h = w / asp;
+      if (w > bounds.w) { w = bounds.w; h = w / asp; }
+      if (h > bounds.h) { h = bounds.h; w = h * asp; }
+      const x = clamp(R.x + R.w / 2 - w / 2, bounds.x, bounds.x + bounds.w - w);
+      const y = clamp(R.y + R.h / 2 - h / 2, bounds.y, bounds.y + bounds.h - h);
+      return { x, y, w, h };
+    }
+    specList(spec) { return Array.isArray(spec) ? (spec.length === 4 && spec.every((v) => typeof v === 'number') ? [spec] : spec) : String(spec).trim().split(/\s+/); }
+    specTime(spec) { // 지정에 mark 가 있으면 그 표시 시각(그때의 화면 구성으로 판단한다)
+      for (const one of this.specList(spec)) {
+        const m = /^mark:(.+?)(:box)?$/.exec(String(one));
+        if (m && this.marks[m[1]]) return this.marks[m[1]].t / 1000;
+      }
+      return 0;
+    }
+    specRect(spec, rt) {
+      // "mark:이름"(그 요소가 속한 덩어리) · "mark:이름:box"(요소만) · "target"(그 시각 뒤 처음 누르는 곳) · [x,y,w,h] · "x,y,w,h" · "all"
+      // 여러 개면 띄어 쓰거나 배열로: 모두를 감싸는 자리.
+      let R = null;
+      for (const one of this.specList(spec)) {
+        let r = null;
+        if (Array.isArray(one)) r = { x: one[0], y: one[1], w: one[2], h: one[3] };
+        else if (/^[\d.]+(,[\d.]+){3}$/.test(one)) { const v = one.split(',').map(Number); r = { x: v[0], y: v[1], w: v[2], h: v[3] }; }
+        else if (one === 'all' || one === 'full') r = this.box || this.full;
+        else if (one === 'target' || one === 'target:box') {
+          const tg = this.targets.find((x) => x.kind !== 'mark' && x.t >= rt - 0.05);
+          if (tg) r = one === 'target' ? (tg.ctx || tg.box) : tg.box;
+        } else {
+          const m = /^mark:(.+?)(:box)?$/.exec(one);
+          const mk = m && this.marks[m[1]];
+          if (m && !mk) throw new Error(`녹화에 "${m[1]}" 표시가 없어요. 있는 표시: ${Object.keys(this.marks).join(', ') || '없음'}`);
+          if (mk) r = m[2] ? rc(mk.box) : rc(mk.ctx) || rc(mk.box);
+          if (mk && !r) throw new Error(`"${m[1]}" 표시에 자리 정보가 없어요. 녹화 대본의 mark 에 "target" 을 넣어 다시 녹화하세요.`);
+        }
+        R = rUnion(R, r);
+      }
+      return R;
+    }
+    // 대상(subject)이 온전히 들어오면서, 주변 요소를 가장 덜 자르는 확대 범위를 찾는다.
+    // 돌려주는 값: { s 배율, x, y 왼쪽 위 }.
+    fitCam(subject, o) {
+      const b = this.box;
+      o = o || {};
+      const pad = o.pad != null ? o.pad : Math.round(b.w * 0.025);
+      const subj = rInter(rPad(subject, pad), b) || b;
+      const max = o.max || 2.2;
+      let top = Math.min(b.w / subj.w, b.h / subj.h, max);
+      if (o.scale) top = Math.min(top, o.scale);
+      const full = { s: 1, x: b.x, y: b.y };
+      if (top < 1.1) return full;
+      const blocks = o.snap === false ? [] : this.layoutAt(o.t || 0);
+      const scx = subj.x + subj.w / 2, scy = subj.y + subj.h / 2;
+      let best = null;
+      const steps = blocks.length ? 14 : 0;
+      for (let i = 0; i <= steps; i++) {
+        const sc = i === steps && steps ? 1 : top - ((top - 1) * i) / Math.max(1, steps);
+        const vw = b.w / sc, vh = b.h / sc;
+        // 대상이 들어오는 범위 안에서만 움직인다
+        const x0 = Math.max(b.x, subj.x + subj.w - vw), x1 = Math.min(subj.x, b.x + b.w - vw);
+        const y0 = Math.max(b.y, subj.y + subj.h - vh), y1 = Math.min(subj.y, b.y + b.h - vh);
+        const ix = clamp(scx - vw / 2, Math.min(x0, x1), Math.max(x0, x1)), iy = clamp(scy - vh / 2, Math.min(y0, y1), Math.max(y0, y1));
+        const n = blocks.length ? 6 : 0;
+        for (let kx = 0; kx <= n; kx++) for (let ky = 0; ky <= n; ky++) {
+          const x = n ? x0 + ((x1 - x0) * kx) / n : ix, y = n ? y0 + ((y1 - y0) * ky) / n : iy;
+          const view = { x, y, w: vw, h: vh };
+          const cost = cutCost(view, blocks, b) + 4.2 * (1 - sc / top) + 0.9 * (Math.abs(x - ix) / vw + Math.abs(y - iy) / vh);
+          if (!best || cost < best.cost - 1e-9) best = { cost, s: sc, x, y };
+        }
+        if (!n) break;
+      }
+      return best && best.s >= 1.1 ? { s: best.s, x: best.x, y: best.y } : full;
+    }
+    time(v) { // 숫자(녹화 초) 또는 "mark:이름", "mark:이름+0.5", "click:2", "click:last+0.1", "end"
       if (v == null || v === '' || v === 'start') return 0;
       if (v === 'end') return this.recDur;
       if (!isNaN(+v)) return +v;
@@ -148,6 +285,12 @@
         const mk = this.marks[m[1].trim()];
         if (!mk) throw new Error(`녹화에 "${m[1]}" 표시가 없어요. 있는 표시: ${Object.keys(this.marks).join(', ') || '없음'}`);
         return mk.t / 1000 + (m[2] ? +m[2] : 0);
+      }
+      const c = /^click:(\d+|last)([+\-][\d.]+)?$/.exec(String(v).trim()); // N번째 클릭 순간
+      if (c) {
+        const hit = c[1] === 'last' ? this.clicks[this.clicks.length - 1] : this.clicks[+c[1] - 1];
+        if (!hit) throw new Error(`녹화에 ${c[1]}번째 클릭이 없어요(클릭 ${this.clicks.length}회).`);
+        return hit[0] + (c[2] ? +c[2] : 0);
       }
       throw new Error('시각을 이해하지 못했어요: ' + v);
     }
@@ -183,38 +326,95 @@
       return [this.box.x + this.box.w / 2, this.box.y + this.box.h / 2];
     }
     buildCamera() {
-      // 확대 키프레임: zoom='[{"at":"mark:x","scale":1.6,"focus":"cursor"}]' 또는 auto 또는 off
+      // 확대 키프레임. zoom 속성:
+      //   auto(기본)  누르고 입력하는 요소가 속한 덩어리를 온전히 담도록 확대한다
+      //   off         확대하지 않는다
+      //   JSON        [{"at":"mark:x","fit":"mark:x"}, {"at":9,"fit":"all"}]   ← 요소 기준(권장)
+      //               [{"at":1.3,"scale":1.4,"focus":"cursor"}]                 ← 배율·점 기준(예전 방식)
       const w = this.sync ? this.sync.warp : this.warp;
-      let keys = [{ t: 0, s: 1, f: 'center' }];
+      const b = this.box;
+      const cen = (c) => ({ s: c.s, cx: c.x + b.w / c.s / 2, cy: c.y + b.h / c.s / 2 });
+      const FULL = cen({ s: 1, x: b.x, y: b.y });
+      const keys = [{ t: 0, cam: FULL }];
       const z = (this.el.getAttribute('zoom') || (this.mobile ? 'off' : 'auto')).trim();
-      const amount = num(this.el.getAttribute('zoom-scale'), 1.4);
+      const maxAuto = num(this.el.getAttribute('zoom-scale'), 1.9);
+      this.camKeys = []; // 검사용: {t(영상 시각), rt(녹화 시각), s, view}
+      const push = (t, rt, c, d, fromFit, lt) => {
+        keys.push({ t, cam: cen(c), d });
+        if (c.s > 1.001) this.camKeys.push({ t, rt: lt != null ? lt : rt, s: c.s, view: { x: c.x, y: c.y, w: b.w / c.s, h: b.h / c.s }, fit: fromFit });
+      };
+      const pointCam = (pt, sc) => { // 점 중심·정해진 배율(예전 방식). 화면 구성 기록이 있으면 덜 자르는 쪽으로 다듬는다.
+        const vw = b.w / sc, vh = b.h / sc;
+        return { s: sc, x: clamp(pt[0] - vw / 2, b.x, b.x + b.w - vw), y: clamp(pt[1] - vh / 2, b.y, b.y + b.h - vh) };
+      };
       if (z === 'auto') {
-        const ev = this.clicks.map((c) => c[0]).concat(this.ranges.filter((r) => r.kind === 'type').map((r) => r.t0))
-          .filter((t) => t >= this.r0 && t <= this.r1).sort((a, b) => a - b);
-        const spans = [];
-        for (const t of ev) {
-          const a = w.outAt(Math.max(this.r0, t - 0.9)), b = w.outAt(Math.min(this.r1, t + 1.3)) + 0.3;
-          if (spans.length && a <= spans[spans.length - 1][1] + 0.8) spans[spans.length - 1][1] = b; else spans.push([a, b]);
+        const evs = this.targets.filter((x) => (x.kind === 'click' || x.kind === 'type') && x.t >= this.r0 && x.t <= this.r1);
+        if (evs.length) {
+          // 가까운 동작끼리 묶는다. 사이에 스크롤이 있으면 화면이 달라지므로 따로 묶는다.
+          const groups = [];
+          for (const e of evs) {
+            const g = groups[groups.length - 1];
+            let end = e.t + 1.3;
+            for (const r of this.ranges) if (r.kind === 'type' && r.t0 >= e.t - 0.3 && r.t0 <= e.t + 1.2) end = Math.max(end, r.t1 + 0.6);
+            if (g && e.t - 0.9 <= g.b + 0.5 && !this.scrollsBetween(g.last, e.t)) { g.items.push(e); g.b = Math.max(g.b, end); g.last = e.t; }
+            else groups.push({ a: e.t - 0.9, b: end, items: [e], last: e.t });
+          }
+          for (const g of groups) {
+            let a = Math.max(this.r0, g.a), e2 = Math.min(this.r1, g.b);
+            for (const r of this.ranges) if (r.kind === 'scroll') { // 스크롤하는 동안에는 전체를 보여 준다
+              if (r.t1 <= g.items[0].t && r.t1 > a) a = r.t1;
+              if (r.t0 >= g.last && r.t0 < e2) e2 = r.t0;
+            }
+            const t0 = g.items[0].t;
+            let subj = null, tight = null;
+            for (const it of g.items) { subj = rUnion(subj, it.ctx || it.box); tight = rUnion(tight, it.box); }
+            let c = this.fitCam(subj, { t: t0, max: maxAuto });
+            if (c.s < 1.1 && tight) c = this.fitCam(rPad(tight, b.w * 0.14), { t: t0, max: maxAuto, pad: 0 });
+            if (c.s < 1.1) continue;
+            push(w.outAt(a), a, c, 0.8, true, t0);
+            keys.push({ t: w.outAt(e2) + 0.3, cam: FULL, d: 0.8 });
+          }
+        } else if (!this.targets.length) {
+          // 요소 정보가 없는 예전 녹화: 커서를 따라가는 방식
+          const ev = this.clicks.map((c) => c[0]).concat(this.ranges.filter((r) => r.kind === 'type').map((r) => r.t0))
+            .filter((t) => t >= this.r0 && t <= this.r1).sort((x, y) => x - y);
+          const spans = [];
+          for (const t of ev) {
+            const a = w.outAt(Math.max(this.r0, t - 0.9)), e2 = w.outAt(Math.min(this.r1, t + 1.3)) + 0.3;
+            if (spans.length && a <= spans[spans.length - 1][1] + 0.8) spans[spans.length - 1][1] = e2; else spans.push([a, e2]);
+          }
+          for (const [a, e2] of spans) { keys.push({ t: a, follow: 1.4 }); keys.push({ t: e2, cam: FULL }); this.camKeys.push({ t: a, rt: w.recAt(a), s: 1.4, view: null, follow: true }); }
         }
-        for (const [a, b] of spans) { keys.push({ t: a, s: amount, f: 'cursor' }); keys.push({ t: b, s: 1, f: 'cursor' }); }
       } else if (z && z !== 'off') {
         let arr;
         try { arr = JSON.parse(z); } catch (e) { throw new Error('zoom 속성이 올바른 JSON 이 아니에요: ' + z); }
-        for (const k of arr) keys.push({ t: w.outAt(this.time(k.at)), s: num(k.scale, 1), f: k.focus || 'cursor', d: k.dur });
+        for (const k of arr) {
+          const rt = this.time(k.at), t = w.outAt(rt);
+          if (k.fit != null) {
+            const ft = this.specTime(k.fit) || rt;
+            const R = this.specRect(k.fit, rt);
+            if (!R) throw new Error('fit 의 자리를 알 수 없어요: ' + JSON.stringify(k.fit));
+            push(t, rt, this.fitCam(R, { t: ft, pad: k.pad, max: k.max, scale: k.scale, snap: k.snap }), k.dur, true, ft);
+          } else if (num(k.scale, 1) <= 1.001) keys.push({ t, cam: FULL, d: k.dur });
+          else if ((k.focus || 'cursor') === 'cursor') { keys.push({ t, follow: +k.scale, d: k.dur }); this.camKeys.push({ t, rt, s: +k.scale, view: null, follow: true }); }
+          else push(t, rt, pointCam(this.focusPoint(k.focus, rt), +k.scale), k.dur, false);
+        }
       }
-      keys.sort((a, b) => a.t - b.t);
+      keys.sort((x, y) => x.t - y.t);
       // 60Hz 로 미리 계산해 둔다(어느 시각을 찍어도 같은 값이 나오게)
       const n = Math.ceil(w.duration * HZ) + 2;
       const table = new Float32Array(n * 3);
-      let fx = null, fy = null, ki = 0;
+      let fx = null, fy = null, ki = 0, from = FULL, cur = [FULL.s, FULL.cx, FULL.cy];
       for (let i = 0; i < n; i++) {
         const t = i / HZ, rt = w.recAt(t);
-        while (ki + 1 < keys.length && keys[ki + 1].t <= t) ki++;
-        const k = keys[ki], prev = ki > 0 ? keys[ki - 1].s : 1;
-        const s = ki > 0 ? prev + (k.s - prev) * ease((t - k.t) / (k.d || 0.8)) : k.s;
-        const [tx, ty] = this.focusPoint(k.f, rt);
-        if (fx == null) { fx = tx; fy = ty; } else { const a = 1 - Math.exp(-(1 / HZ) / 0.32); fx += (tx - fx) * a; fy += (ty - fy) * a; }
-        table[i * 3] = s; table[i * 3 + 1] = fx; table[i * 3 + 2] = fy;
+        const p = this.cursorAt(rt) || [FULL.cx, FULL.cy];
+        if (fx == null) { fx = p[0]; fy = p[1]; } else { const a = 1 - Math.exp(-(1 / HZ) / 0.32); fx += (p[0] - fx) * a; fy += (p[1] - fy) * a; }
+        while (ki + 1 < keys.length && keys[ki + 1].t <= t) { ki++; from = { s: cur[0], cx: cur[1], cy: cur[2] }; }
+        const k = keys[ki];
+        const to = k.follow ? { s: k.follow, cx: fx, cy: fy } : k.cam;
+        const q = ki > 0 ? ease((t - k.t) / (k.d || 0.8)) : 1;
+        cur = [from.s + (to.s - from.s) * q, from.cx + (to.cx - from.cx) * q, from.cy + (to.cy - from.cy) * q];
+        table[i * 3] = cur[0]; table[i * 3 + 1] = cur[1]; table[i * 3 + 2] = cur[2];
       }
       this.camTable = table; this.camN = n;
     }
@@ -222,6 +422,11 @@
       const x = clamp(t * HZ, 0, this.camN - 1), i = Math.min(this.camN - 2, Math.floor(x)), k = x - i, T = this.camTable;
       const L = (o) => T[i * 3 + o] + (T[(i + 1) * 3 + o] - T[i * 3 + o]) * k;
       return [L(0), L(1), L(2)];
+    }
+    viewAt(t) { // 그 시각에 보이는 범위(녹화 화면 좌표)
+      const [sc, fx, fy] = this.camAt(t);
+      const b = this.box, vw = b.w / sc, vh = b.h / sc;
+      return { s: sc, x: clamp(fx - vw / 2, b.x, b.x + b.w - vw), y: clamp(fy - vh / 2, b.y, b.y + b.h - vh), w: vw, h: vh };
     }
     async seek(local) {
       const w = this.sync ? this.sync.warp : this.warp;
@@ -236,9 +441,7 @@
         try { await this.img.decode(); } catch (e) { /* 다음 프레임에서 다시 시도 */ }
       }
       // 카메라
-      const [s, fx, fy] = this.camAt(t);
-      const b = this.box, vw = b.w / s, vh = b.h / s;
-      const l = clamp(fx - vw / 2, b.x, b.x + b.w - vw), tp = clamp(fy - vh / 2, b.y, b.y + b.h - vh);
+      const v = this.viewAt(t), s = v.s, l = v.x, tp = v.y;
       this.cam.style.transform = `translate(${(-l / this.cssW) * 100 * s}%, ${(-tp / this.cssH) * 100 * s}%) scale(${s})`;
       this.el.style.setProperty('--zoom', s.toFixed(4));
       // 커서
@@ -476,6 +679,72 @@
       format, duration: +KAD.duration.toFixed(3), reveal: first ? +(first.start + num(first.el.dataset.reveal, 0)).toFixed(3) : null,
       items: KAD.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), dur: +s.dur.toFixed(3), screen: !!s.main })), sfx,
     };
+  };
+
+  // ── 잘림 검사: 녹화 화면이 영상에서 온전히 보이는가 ────────────────
+  // 돌려주는 값: [{ scene, kind, … }]. kind:
+  //   crop      aspect 로 잘라 담아 화면 일부가 안 보인다          frame-cut  frame 으로 담은 범위가 요소를 자른다
+  //   zoom-cut  확대했을 때 요소가 중간에서 잘린다                  follow     커서를 따라가는 확대(무엇이 잘릴지 보장 못 함)
+  //   stale     표시(mark)를 찍은 뒤 스크롤해서 자리가 달라졌다     offstage   화면 틀이 무대 밖으로 나가거나 다른 틀에 가려진다
+  //   unsafe    세로 영상에서 앱 버튼이 덮는 자리에 걸친다          covered    다른 요소가 화면 위를 덮는다
+  //   small     화면 글자가 너무 작게 나온다
+  KAD.audit = async function () {
+    const out = [];
+    const stage = document.querySelector('.kad-stage');
+    const keep = KAD.time || 0;
+    const [st, sb] = SAFE[format];
+    for (const sc of KAD.scenes) for (const s of sc.screens) {
+      const b = s.box, base = { scene: sc.id, src: s.base.split('/').pop() };
+      let list = [];
+      if (!s.framed) {
+        const hid = 1 - rArea(b) / (s.cssW * s.cssH);
+        if (hid > 0.05) { cutCost(b, s.layoutAt(0), s.full, list); out.push({ ...base, kind: 'crop', hidden: +hid.toFixed(3), cut: list.length }); }
+      } else {
+        const cost = cutCost(b, s.layoutAt(s.boxT), s.full, list);
+        if (cost > 0.6) out.push({ ...base, kind: 'frame-cut', cut: list.length });
+        if (s.scrollsBetween(s.boxT, s.r1 != null ? s.r1 : s.recDur)) out.push({ ...base, kind: 'stale', what: 'frame' });
+      }
+      for (const k of s.camKeys || []) {
+        const at = +(sc.start + s.at + k.t).toFixed(2);
+        if (k.follow) { out.push({ ...base, kind: 'follow', t: at, scale: k.s }); continue; }
+        list = [];
+        const cost = cutCost(k.view, s.layoutAt(k.rt), b, list);
+        if (cost > 0.9) out.push({ ...base, kind: 'zoom-cut', t: at, scale: +k.s.toFixed(2), cut: list.length, fit: !!k.fit });
+      }
+      // 무대 위에서의 모습: 장면 중간 몇 시점에서 실제 자리를 잰다
+      const times = [0.35, 0.6, 0.85].map((p) => sc.start + sc.dur * p);
+      let worst = 1, unsafe = 0, cover = 0, coverBy = '', best = 0;
+      for (const t of times) {
+        await KAD.seek(t);
+        const S = stage.getBoundingClientRect(), kx = S.width / W;
+        const r = s.view.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        let vis = rInter(rc(r), rc(S));
+        for (let e = s.el.parentElement; vis && e && e !== stage; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          if (cs.overflow !== 'visible' || cs.clipPath !== 'none') vis = rInter(vis, rc(e.getBoundingClientRect()));
+        }
+        worst = Math.min(worst, rArea(vis) / (r.width * r.height));
+        const safe = { x: S.x, y: S.y + (S.height * st) / 100, w: S.width, h: S.height * (1 - (st + sb) / 100) };
+        if (format === '9:16') unsafe = Math.max(unsafe, 1 - rArea(rInter(rc(r), safe)) / (r.width * r.height));
+        let hit = 0, tot = 0;
+        for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+          const px = r.left + (r.width * i) / 8, py = r.top + (r.height * j) / 8;
+          if (px < S.left || px > S.right || py < S.top || py > S.bottom) continue;
+          tot++;
+          const e = document.elementFromPoint(px, py);
+          if (e && !s.el.contains(e) && !e.contains(s.el) && stage.contains(e)) { hit++; const o = (e.closest('kad-screen') || e).parentElement === stage ? e : (e.closest('kad-screen') ? e.closest('kad-screen').parentElement : e); coverBy = coverBy || (o.className && String(o.className).split(' ')[0]) || o.tagName.toLowerCase(); }
+        }
+        if (tot) cover = Math.max(cover, hit / tot);
+        best = Math.max(best, (r.width / kx / b.w) * Math.max(1, ...(s.camKeys || []).map((k) => k.s))); // 확대하는 순간까지 쳐서 가장 크게 보일 때
+      }
+      if (worst < 0.985) out.push({ ...base, kind: 'offstage', visible: +worst.toFixed(3) });
+      if (unsafe > 0.02) out.push({ ...base, kind: 'unsafe', part: +unsafe.toFixed(3) });
+      if (cover > 0.04) out.push({ ...base, kind: 'covered', part: +cover.toFixed(3), by: coverBy });
+      if (best > 0 && best < (s.mobile ? 0.85 : 0.92)) out.push({ ...base, kind: 'small', scale: +best.toFixed(2) });
+    }
+    await KAD.seek(keep);
+    return out;
   };
 
   // ── 미리보기 조작 막대(영상에는 안 나온다) ────────────────────────

@@ -41,16 +41,33 @@ def run(args):
         idx = {int(i * (len(frames) - 1) / (n - 1)) for i in range(n)}
         for c in clicks:
             idx.add(next((i for i, fr in enumerate(frames) if fr["t"] >= c[0] + 250), len(frames) - 1))
+        # 표시(mark)에 자리 정보가 있으면 그 순간도 넣고 자리를 그려 준다(frame·fit 에 쓸 이름을 고르려고)
+        marks = [m for m in rec.get("marks", []) if m.get("box")]
+        mark_at = {}
+        for m in marks:
+            i = max((j for j, fr in enumerate(frames) if fr["t"] <= m["t"] + 60), default=0)
+            idx.add(i)
+            mark_at.setdefault(i, []).append(m)
         shots = []
         for i in sorted(idx):
             fr = frames[i]
             im = Image.open(os.path.join(src, "frames", fr["f"])).convert("RGB")
+            d = ImageDraw.Draw(im)
             hit = [c for c in clicks if 0 <= fr["t"] - c[0] <= 600]
             if hit:
-                d = ImageDraw.Draw(im)
                 x, y, r = hit[-1][1] * dpr, hit[-1][2] * dpr, 22 * dpr
                 d.ellipse([x - r, y - r, x + r, y + r], outline=(255, 48, 48), width=int(4 * dpr))
-            shots.append((im, "%.1f초%s" % (fr["t"] / 1000.0, "  ● 클릭" if hit else "")))
+            names = []
+            for m in mark_at.get(i, []):
+                for key, col in (("ctx", (0, 170, 90)), ("box", (255, 48, 48))):
+                    b = m.get(key)
+                    if b:
+                        d.rectangle([b["x"] * dpr, b["y"] * dpr, (b["x"] + b["width"]) * dpr, (b["y"] + b["height"]) * dpr], outline=col, width=int(3 * dpr))
+                names.append(m["name"])
+            label = "%.1f초%s" % (fr["t"] / 1000.0, "  ● 클릭" if hit else "")
+            if names:
+                label += "  [mark] " + ", ".join(names)
+            shots.append((im, label))
         out = args.out or os.path.join(src, "sheet.jpg")
         cols = 6 if rec["viewport"].get("mobile") else 4
         _grid(shots, out, cols=cols, tw=300 if rec["viewport"].get("mobile") else 560)
