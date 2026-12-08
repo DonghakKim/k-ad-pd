@@ -567,6 +567,7 @@
       let caps = capEls.map((c) => ({ el: c, t: sc.main.time(c.dataset.cap), need: capNeed(c.textContent) + num(c.dataset.extra, 0) }));
       caps.sort((a, b) => a.t - b.t);
       if (sc.main) sc.main.setup(caps);
+      for (const s of sc.screens) if (!s.sync && s !== sc.main) s.setup([]); // 한 장면에 서로 다른 녹화를 여러 개 놓을 수 있다
       for (const s of sc.screens) if (s.sync) { s.r0 = s.sync.r0; s.r1 = s.sync.r1; s.buildCamera(); }
       const mainAt = sc.main ? num(sc.main.el.dataset.at, 0) : 0;
       sc.dur = num(el.dataset.dur, sc.main ? mainAt + sc.main.duration : 3);
